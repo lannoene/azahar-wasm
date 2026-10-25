@@ -3,6 +3,7 @@
 // Refer to the license.txt file included.
 
 #include "video_core/shader/generator/glsl_fs_shader_gen.h"
+#include "video_core/shader/generator/glsl_shader_gen.h"
 
 namespace Pica::Shader::Generator::GLSL {
 
@@ -36,23 +37,6 @@ static bool IsPassThroughTevStage(const Pica::TexturingRegs::TevStageConfig& sta
             stage.GetColorMultiplier() == 1 && stage.GetAlphaMultiplier() == 1);
 }
 
-// High precision may or may not be supported in GLES3. If it isn't, use medium precision instead.
-static constexpr char fragment_shader_precision_OES[] = R"(
-#if GL_ES
-#ifdef GL_FRAGMENT_PRECISION_HIGH
-precision highp int;
-precision highp float;
-precision highp samplerBuffer;
-precision highp uimage2D;
-#else
-precision mediump int;
-precision mediump float;
-precision mediump samplerBuffer;
-precision mediump uimage2D;
-#endif // GL_FRAGMENT_PRECISION_HIGH
-#endif
-)";
-
 constexpr static std::string_view FSUniformBlockDef = R"(
 #define NUM_TEV_STAGES 6
 #define NUM_LIGHTS 8
@@ -67,7 +51,7 @@ struct LightSrc {
     float dist_atten_bias;
     float dist_atten_scale;
 };
-layout (binding = 2, std140) uniform fs_data {
+layout (std140) uniform fs_data {
     int framebuffer_scale;
     int alphatest_ref;
     float depth_scale;
@@ -123,6 +107,16 @@ FragmentModule::FragmentModule(const FSConfig& config_, const Profile& profile_)
 FragmentModule::~FragmentModule() = default;
 
 std::string FragmentModule::Generate() {
+/*    out = "";
+    DefineExtensions();
+    out += R"(
+layout (location = 0) out vec4 color;
+void main() {
+    color = vec4(1.0, 1.0, 1.0, 1.0);
+    return;
+}
+)";
+    return out;*/
     // We round the interpolated primary color to the nearest 1/255th
     // This maintains the PICA's 8 bits of precision
     out += R"(
@@ -364,7 +358,7 @@ void FragmentModule::AppendColorCombiner(Pica::TexturingRegs::TevStageConfig::Op
         case Operation::Subtract:
             return "color_results_1 - color_results_2";
         case Operation::MultiplyThenAdd:
-            return "fma(color_results_1, color_results_2, color_results_3)";
+            return "(color_results_1 * color_results_2 + color_results_3)";
         case Operation::AddThenMultiply:
             return "min(color_results_1 + color_results_2, vec3(1.0)) * color_results_3";
         case Operation::Dot3_RGB:
@@ -395,7 +389,7 @@ void FragmentModule::AppendAlphaCombiner(Pica::TexturingRegs::TevStageConfig::Op
         case Operation::Subtract:
             return "alpha_results_1 - alpha_results_2";
         case Operation::MultiplyThenAdd:
-            return "fma(alpha_results_1, alpha_results_2, alpha_results_3)";
+            return "(alpha_results_1 * alpha_results_2 + alpha_results_3)";
         case Operation::AddThenMultiply:
             return "min(alpha_results_1 + alpha_results_2, 1.0) * alpha_results_3";
         default:
@@ -1315,24 +1309,24 @@ void FragmentModule::DefineBindingsVK() {
 void FragmentModule::DefineBindingsGL() {
     // Uniform and texture buffers
     out += FSUniformBlockDef;
-    out += "layout(binding = 3) uniform samplerBuffer texture_buffer_lut_lf;\n";
-    out += "layout(binding = 4) uniform samplerBuffer texture_buffer_lut_rg;\n";
-    out += "layout(binding = 5) uniform samplerBuffer texture_buffer_lut_rgba;\n\n";
+    //out += "layout(binding = 3) uniform samplerBuffer texture_buffer_lut_lf;\n";
+    //out += "layout(binding = 4) uniform samplerBuffer texture_buffer_lut_rg;\n";
+    //out += "layout(binding = 5) uniform samplerBuffer texture_buffer_lut_rgba;\n\n";
 
     // Texture samplers
     const auto texture_type = config.texture.texture0_type.Value();
     for (u32 i = 0; i < 3; i++) {
         const auto sampler =
             i == 0 && texture_type == TextureType::TextureCube ? "samplerCube" : "sampler2D";
-        out += fmt::format("layout(binding = {0}) uniform {1} tex{0};\n", i, sampler);
+        out += fmt::format("uniform {1} tex{0};\n", i, sampler);
     }
 
     // Utility textures
     if (config.user.use_custom_normal) {
-        out += "layout(binding = 6) uniform sampler2D tex_normal;\n";
+        out += "uniform sampler2D tex_normal;\n";
     }
     if (use_blend_fallback) {
-        out += "layout(location = 7) uniform sampler2D tex_color;\n";
+        out += "uniform sampler2D tex_color;\n";
     }
 
     // Shadow textures
@@ -1340,12 +1334,12 @@ void FragmentModule::DefineBindingsGL() {
         static constexpr std::array postfixes = {"px", "nx", "py", "ny", "pz", "nz"};
         for (u32 i = 0; i < postfixes.size(); i++) {
             out += fmt::format(
-                "layout(binding = {}, r32ui) uniform readonly uimage2D shadow_texture_{};\n", i,
+                "layout(r32ui) uniform readonly uimage2D shadow_texture_{};\n", i,
                 postfixes[i]);
         }
     }
     if (config.framebuffer.shadow_rendering) {
-        out += "layout(binding = 6, r32ui) uniform uimage2D shadow_buffer;\n\n";
+        out += "layout(r32ui) uniform uimage2D shadow_buffer;\n\n";
     }
 }
 

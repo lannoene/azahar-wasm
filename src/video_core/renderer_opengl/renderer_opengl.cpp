@@ -201,22 +201,22 @@ void RendererOpenGL::RenderToMailbox(const Layout::FramebufferLayout& layout,
 
         // INTEL driver workaround. We can't delete the previous render sync object until we are
         // sure that the presentation is done
-        if (frame->present_fence) {
-            glClientWaitSync(frame->present_fence, 0, GL_TIMEOUT_IGNORED);
-        }
+        //if (frame->present_fence) {
+        //    glClientWaitSync(frame->present_fence, 0, GL_TIMEOUT_IGNORED);
+        //}
 
         // delete the draw fence if the frame wasn't presented
-        if (frame->render_fence) {
-            glDeleteSync(frame->render_fence);
-            frame->render_fence = nullptr;
-        }
+        //if (frame->render_fence) {
+        //    glDeleteSync(frame->render_fence);
+        //    frame->render_fence = nullptr;
+        //}
 
         // wait for the presentation to be done
-        if (frame->present_fence) {
-            glWaitSync(frame->present_fence, 0, GL_TIMEOUT_IGNORED);
-            glDeleteSync(frame->present_fence);
-            frame->present_fence = nullptr;
-        }
+        //if (frame->present_fence) {
+        //    glWaitSync(frame->present_fence, 0, GL_TIMEOUT_IGNORED);
+        //    glDeleteSync(frame->present_fence);
+        //    frame->present_fence = nullptr;
+        //}
     }
 
     {
@@ -231,7 +231,7 @@ void RendererOpenGL::RenderToMailbox(const Layout::FramebufferLayout& layout,
         state.Apply();
         DrawScreens(layout, flipped);
         // Create a fence for the frontend to wait on and swap this frame to OffTex
-        frame->render_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        //frame->render_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         glFlush();
         mailbox->ReleaseRenderFrame(frame);
     }
@@ -431,6 +431,18 @@ void RendererOpenGL::ReloadShader() {
     uniform_layer = glGetUniformLocation(shader.handle, "layer");
     attrib_position = glGetAttribLocation(shader.handle, "vert_position");
     attrib_tex_coord = glGetAttribLocation(shader.handle, "vert_tex_coord");
+    auto vs_data_index = glGetUniformBlockIndex(shader.handle, "vs_data");
+    if (vs_data_index != GL_INVALID_INDEX) {
+        glUniformBlockBinding(shader.handle, vs_data_index, UniformBindings::VSData);
+    }
+    auto fs_data_index = glGetUniformBlockIndex(shader.handle, "fs_data");
+    if (fs_data_index != GL_INVALID_INDEX) {
+        glUniformBlockBinding(shader.handle, fs_data_index, UniformBindings::FSData);
+    }
+    auto vs_pica_data_index = glGetUniformBlockIndex(shader.handle, "vs_pica_data");
+    if (vs_pica_data_index != GL_INVALID_INDEX) {
+        glUniformBlockBinding(shader.handle, vs_pica_data_index, UniformBindings::VSPicaData);
+    }
 }
 
 void RendererOpenGL::ConfigureFramebufferTexture(TextureInfo& texture,
@@ -869,27 +881,30 @@ void RendererOpenGL::TryPresent(int timeout_ms, bool is_secondary) {
         LOG_DEBUG(Render_OpenGL, "Reloading present frame");
         window.mailbox->ReloadPresentFrame(frame, layout.width, layout.height);
     }
-    glWaitSync(frame->render_fence, 0, GL_TIMEOUT_IGNORED);
+    //glWaitSync(frame->render_fence, 0, GL_TIMEOUT_IGNORED);
     // INTEL workaround.
     // Normally we could just delete the draw fence here, but due to driver bugs, we can just delete
     // it on the emulation thread without too much penalty
     // glDeleteSync(frame.render_sync);
     // frame.render_sync = 0;
 
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, frame->present.handle);
+    state.draw.read_framebuffer = frame->present.handle;
+    state.draw.draw_framebuffer = 0; // THIS 0 FIXED OPENGL EM
+    state.Apply();
     glBlitFramebuffer(0, 0, frame->width, frame->height, 0, 0, layout.width, layout.height,
                       GL_COLOR_BUFFER_BIT, GL_LINEAR);
 
     // Delete the fence if we're re-presenting to avoid leaking fences
-    if (frame->present_fence) {
-        glDeleteSync(frame->present_fence);
-    }
+    //if (frame->present_fence) {
+    //    glDeleteSync(frame->present_fence);
+    //}
 
     /* insert fence for the main thread to block on */
-    frame->present_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    //frame->present_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     glFlush();
 
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    state.draw.read_framebuffer = frame->present.handle;
+    state.Apply();
 }
 
 void RendererOpenGL::PrepareVideoDumping() {

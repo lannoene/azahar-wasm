@@ -23,6 +23,10 @@
 #include "video_core/gpu.h"
 #include "video_core/renderer_base.h"
 
+#ifdef __EMSCRIPTEN__
+#include "emscripten/interface.h"
+#endif
+
 SERIALIZE_EXPORT_IMPL(Memory::MemorySystem::BackingMemImpl<Memory::Region::FCRAM>)
 SERIALIZE_EXPORT_IMPL(Memory::MemorySystem::BackingMemImpl<Memory::Region::VRAM>)
 SERIALIZE_EXPORT_IMPL(Memory::MemorySystem::BackingMemImpl<Memory::Region::DSP>)
@@ -387,7 +391,13 @@ std::shared_ptr<PageTable> MemorySystem::GetCurrentPageTable() const {
 }
 
 void MemorySystem::RasterizerFlushVirtualRegion(VAddr start, u32 size, FlushMode mode) {
+#ifndef __EMSCRIPTEN__
     impl->RasterizerFlushVirtualRegion(start, size, mode);
+#else
+    Em::RunOnMainThread([&] {
+        impl->RasterizerFlushVirtualRegion(start, size, mode);
+    });
+#endif
 }
 
 void MemorySystem::MapPages(PageTable& page_table, u32 base, u32 size, MemoryRef memory,

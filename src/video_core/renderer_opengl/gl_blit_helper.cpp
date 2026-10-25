@@ -47,8 +47,14 @@ OGLProgram CreateProgram(std::string_view frag, std::string_view debug_name) {
     OGLProgram program;
     program.SetDebugName(debug_name);
     program.Create(HostShaders::FULL_SCREEN_TRIANGLE_VERT, frag);
-    glProgramUniform2f(program.handle, 0, 1.f, 1.f);
-    glProgramUniform2f(program.handle, 1, 0.f, 0.f);
+    glUseProgram(program.handle);
+    // tex_scale
+    auto tex_scale_loc = glGetUniformLocation(program.handle, "tex_scale");
+    glUniform2f(tex_scale_loc, 1.f, 1.f);
+    // tex_offset
+    auto tex_offset_loc = glGetUniformLocation(program.handle, "tex_offset");
+    glUniform2f(tex_offset_loc, 0.f, 0.f);
+    glUseProgram(0);
     return program;
 }
 
@@ -57,13 +63,13 @@ OGLProgram CreateProgram(std::string_view frag, std::string_view debug_name) {
 BlitHelper::BlitHelper(const Driver& driver_)
     : driver{driver_}, linear_sampler{CreateSampler(GL_LINEAR)},
       nearest_sampler{CreateSampler(GL_NEAREST)},
-      bicubic_program{CreateProgram(HostShaders::BICUBIC_FRAG, "BICUBIC_FRAG")},
+      /*bicubic_program{CreateProgram(HostShaders::BICUBIC_FRAG, "BICUBIC_FRAG")},
       scale_force_program{CreateProgram(HostShaders::SCALE_FORCE_FRAG, "SCALE_FORCE_FRAG")},
       xbrz_program{CreateProgram(HostShaders::XBRZ_FREESCALE_FRAG, "XBRZ_FREESCALE_FRAG")},
       mmpx_program{CreateProgram(HostShaders::MMPX_FRAG, "MMPX_FRAG")},
       gradient_x_program{CreateProgram(HostShaders::X_GRADIENT_FRAG, "X_GRADIENT_FRAG")},
       gradient_y_program{CreateProgram(HostShaders::Y_GRADIENT_FRAG, "Y_GRADIENT_FRAG")},
-      refine_program{CreateProgram(HostShaders::REFINE_FRAG, "REFINE_FRAG")},
+      refine_program{CreateProgram(HostShaders::REFINE_FRAG, "REFINE_FRAG")},*/
       d24s8_to_rgba8{CreateProgram(HostShaders::D24S8_TO_RGBA8_FRAG, "D24S8_TO_RGBA8_FRAG")},
       rgba4_to_rgb5a1{CreateProgram(HostShaders::RGBA4_TO_RGB5A1_FRAG, "RGBA4_TO_RGB5A1_FRAG")} {
     vao.Create();
@@ -169,19 +175,19 @@ bool BlitHelper::Filter(Surface& surface, const VideoCore::TextureBlit& blit) {
 
     switch (filter) {
     case TextureFilter::Anime4K:
-        FilterAnime4K(surface, blit);
+        //FilterAnime4K(surface, blit);
         break;
     case TextureFilter::Bicubic:
-        FilterBicubic(surface, blit);
+        //FilterBicubic(surface, blit);
         break;
     case TextureFilter::ScaleForce:
-        FilterScaleForce(surface, blit);
+        //FilterScaleForce(surface, blit);
         break;
     case TextureFilter::xBRZ:
-        FilterXbrz(surface, blit);
+        //FilterXbrz(surface, blit);
         break;
     case TextureFilter::MMPX:
-        FilterMMPX(surface, blit);
+        //FilterMMPX(surface, blit);
         break;
     default:
         LOG_ERROR(Render_OpenGL, "Unknown texture filter {}", filter);
@@ -189,7 +195,7 @@ bool BlitHelper::Filter(Surface& surface, const VideoCore::TextureBlit& blit) {
 
     return true;
 }
-
+/*
 void BlitHelper::FilterAnime4K(Surface& surface, const VideoCore::TextureBlit& blit) {
     static constexpr u8 internal_scale_factor = 2;
 
@@ -276,7 +282,7 @@ void BlitHelper::FilterMMPX(Surface& surface, const VideoCore::TextureBlit& blit
     state.texture_units[0].texture_2d = surface.Handle(0);
     SetParams(mmpx_program, surface.RealExtent(false), blit.src_rect);
     Draw(mmpx_program, surface.Handle(), draw_fbo.handle, blit.dst_level, blit.dst_rect);
-}
+}*/
 
 void BlitHelper::SetParams(OGLProgram& program, const VideoCore::Extent& src_extent,
                            Common::Rectangle<u32> src_rect) {

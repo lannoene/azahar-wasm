@@ -33,6 +33,7 @@
 #include "common/scope_exit.h"
 #include "common/settings.h"
 #include "common/string_util.h"
+#include "common/timer.h"
 #include "core/core.h"
 #include "core/dumping/backend.h"
 #include "core/dumping/ffmpeg_backend.h"
@@ -45,6 +46,7 @@
 #include "network/network.h"
 #include "video_core/gpu.h"
 #include "video_core/renderer_base.h"
+#include "applets/swkbd.h"
 
 #ifdef __unix__
 #include "common/linux/gamemode.h"
@@ -61,6 +63,13 @@
 #include <windows.h>
 
 #include <shellapi.h>
+#endif
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <emscripten/html5.h>
+#include <emscripten/threading.h>
+#include "emscripten/interface.h"
 #endif
 
 static void ShowCommandOutput(std::string title, std::string message) {
@@ -170,15 +179,115 @@ static void OnStatusMessageReceived(const Network::StatusMessageEntry& msg) {
         std::cout << std::endl << "* " << message << std::endl << std::endl;
 }
 
+struct emu_state_ctx {
+	std::unique_ptr<EmuWindow_SDL2> emu_window;
+	std::unique_ptr<EmuWindow_SDL2> secondary_window;
+	std::thread main_render_thread, main_loop_thread;
+	pthread_t em_render_thread;
+	std::thread secondary_render_thread;
+	Core::Movie *movie;
+	Core::System *system;
+	Common::DetachedTasks detached_tasks;
+};
+
+void ExitSdlFrontend(emu_state_ctx *ctx) {
+    ctx->emu_window->RequestClose();
+    if (ctx->secondary_window) {
+        ctx->secondary_window->RequestClose();
+    }
+    ctx->main_render_thread.join();
+    ctx->secondary_render_thread.join();
+
+    ctx->movie->Shutdown();
+
+    auto video_dumper = ctx->system->GetVideoDumper();
+    if (video_dumper && video_dumper->IsDumping()) {
+        video_dumper->StopDumping();
+    }
+
+    Network::Shutdown();
+    InputCommon::Shutdown();
+
+    ctx->system->Shutdown();
+
+#ifdef __unix__
+    Common::Linux::StopGamemode();
+#endif
+
+    ctx->detached_tasks.WaitForAllTasks();
+	delete ctx;
+    exit(0);
+}
+
+void SdlFrontendRunLoop(emu_state_ctx *ctx) {
+	const auto result = ctx->system->RunLoop();
+
+	switch (result) {
+	case Core::System::ResultStatus::ShutdownRequested:
+		ctx->emu_window->RequestClose();
+		break;
+	case Core::System::ResultStatus::Success:
+		break;
+	default:
+		LOG_ERROR(Frontend, "Error in main run loop: {}", result, ctx->system->GetStatusDetails());
+		break;
+	}
+}
+
+#ifdef __EMSCRIPTEN__
+
+Common::Timer frame_timeout;
+unsigned int max_frame_timeout_ms = 100;
+// rendering must be done in the main loop, no matter what.
+// SDL2 only updates the HTML canvas element after main has exited iteration
+void EmSdlFrontendRunLoop(void *c) {
+	auto ctx = reinterpret_cast<emu_state_ctx*>(c);
+    const auto secondary_is_open = [ctx] {
+        // if the secondary window isn't created, it shouldn't affect the main loop
+        return ctx->secondary_window ? ctx->secondary_window->IsOpen() : true;
+    };
+    frame_timeout.Update();
+    while (!ctx->system->GPU().can_present && frame_timeout.GetTimeDifference() < std::chrono::milliseconds(max_frame_timeout_ms)) {
+        if (Em::__MainRunQueuedThreadFuncs()) {
+            frame_timeout.Update();
+        }
+    }
+    // we have to exit this loop every so often
+    // to free up the main browser thread
+    if (ctx->system->GPU().can_present) {
+        ctx->emu_window->PresentFrame();
+        ctx->system->GPU().can_present = false;
+    }
+    Em::_UpdateWebPageElements();
+}
+#endif
+
 /// Application entry point
 void LaunchSdlFrontend(int argc, char** argv) {
     Common::Log::Initialize();
     Common::Log::SetColorConsoleBackendEnabled(true);
     Common::Log::Start();
-    Common::DetachedTasks detached_tasks;
+	emu_state_ctx *ctx = new emu_state_ctx;
     SdlConfig config;
     int option_index = 0;
     bool use_gdbstub = Settings::values.use_gdbstub.GetValue();
+#ifdef __EMSCRIPTEN__
+	// force enable log flush
+	Settings::values.instant_debug_log.SetValue(true);
+	// force use sdl2
+	Settings::values.output_type.SetValue(AudioCore::SinkType::SDL2);
+	// emscripten can't use libgamemode from linux... beacuse it's not linux.
+	Settings::values.enable_gamemode.SetValue(false);
+	Settings::values.graphics_api.SetValue(Settings::GraphicsAPI::Software);
+	Settings::values.use_gles.SetValue(true);
+	Settings::values.disable_right_eye_render.SetValue(true);
+	Settings::values.use_hw_shader.SetValue(false);
+	Settings::values.shaders_accurate_mul.SetValue(false);
+	Settings::values.texture_filter.SetValue(Settings::TextureFilter::NoFilter);
+    Settings::values.bg_blue.SetValue(1.0);
+    Settings::values.enable_audio_stretching.SetValue(false);
+    Settings::values.use_cpu_jit.SetValue(false);
+#endif
     u32 gdb_port = static_cast<u32>(Settings::values.gdbstub_port.GetValue());
     std::string movie_record;
     std::string movie_record_author;
@@ -215,12 +324,17 @@ void LaunchSdlFrontend(int argc, char** argv) {
         {"movie-record-author", required_argument, 0, 'a'},
         {"multiplayer", required_argument, 0, 'm'},
         {"version", no_argument, 0, 'v'},
-        {"windowed", no_argument, 0, 'w'},
+        {"software", no_argument, 0, 's'},
+        {"webgl", no_argument, 0, 'w'},
+        {"no-audio", no_argument, 0, 'n'},
+        {"dyncom", no_argument, 0, 'c'},
+        {"audio-stretch", no_argument, 0, 't'},
+        {"underclock", no_argument, 0, 'u'},
         {0, 0, 0, 0},
     };
 
     while (optind < argc) {
-        int arg = getopt_long(argc, argv, "d:fg:hi:p:r:a:m:nvw", long_options, &option_index);
+        int arg = getopt_long(argc, argv, "d:fg:hi:p:r:a:m:nvwsctu", long_options, &option_index);
         if (arg != -1) {
             switch (static_cast<char>(arg)) {
             case 'd':
@@ -251,8 +365,9 @@ void LaunchSdlFrontend(int argc, char** argv) {
                 if (Service::AM::InstallCIA(std::string(optarg), cia_progress) !=
                     Service::AM::InstallStatus::Success)
                     errno = EINVAL;
-                if (errno != 0)
-                    exit(1);
+                /*if (errno != 0)
+                    exit(1);*/
+                //filepath = TODO: get filepath
                 break;
             }
             case 'p':
@@ -296,11 +411,34 @@ void LaunchSdlFrontend(int argc, char** argv) {
                 }
                 break;
             }
-            case 'v':
+            case 'v': {
                 const std::string version_string =
                     std::string("Azahar ") + Common::g_build_fullname;
                 ShowCommandOutput("Version", version_string);
                 exit(0);
+			}
+			case 's':
+				Settings::values.graphics_api.SetValue(Settings::GraphicsAPI::Software);
+				LOG_INFO(Frontend, "Using software rendering");
+				break;
+            case 'w':
+				Settings::values.graphics_api.SetValue(Settings::GraphicsAPI::OpenGL);
+				LOG_INFO(Frontend, "Using 'opengl' rendering");
+                break;
+            case 'n': // disable audio emulation
+				//Settings::values.graphics_api.SetValue(Settings::GraphicsAPI::OpenGL);
+				//LOG_INFO(Frontend, "Using 'opengl' rendering");
+                Settings::values.audio_emulation.SetValue(Settings::AudioEmulation::None);
+                break;
+            case 'c':
+                Settings::values.use_fastinterp.SetValue(false);
+                break;
+            case 't':
+                Settings::values.enable_audio_stretching.SetValue(true);
+                break;
+            case 'u':
+                Settings::values.cpu_clock_percentage.SetValue(10);
+                break;
             }
         } else {
 #ifdef _WIN32
@@ -331,6 +469,9 @@ void LaunchSdlFrontend(int argc, char** argv) {
 
     auto& system = Core::System::GetInstance();
     auto& movie = system.Movie();
+	
+	ctx->system = &system;
+	ctx->movie = &movie;
 
     if (!movie_record.empty()) {
         movie.PrepareForRecording();
@@ -346,6 +487,9 @@ void LaunchSdlFrontend(int argc, char** argv) {
 
     // Register frontend applets
     Frontend::RegisterDefaultApplets(system);
+    
+    system.RegisterSoftwareKeyboard(std::make_shared<SDL_Keyboard>());
+    //system.RegisterMiiSelector(std::make_shared<DefaultMiiSelector>());
 
     EmuWindow_SDL2::InitializeSDL2();
 
@@ -383,20 +527,20 @@ void LaunchSdlFrontend(int argc, char** argv) {
         }
     };
 
-    const auto emu_window{create_emu_window(fullscreen, false)};
+    ctx->emu_window = create_emu_window(fullscreen, false);
     const bool use_secondary_window{
         Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows &&
         Settings::values.graphics_api.GetValue() != Settings::GraphicsAPI::Software};
-    const auto secondary_window = use_secondary_window ? create_emu_window(false, true) : nullptr;
+    ctx->secondary_window = use_secondary_window ? create_emu_window(false, true) : nullptr;
 
-    const auto scope = emu_window->Acquire();
+    const auto scope = ctx->emu_window->Acquire();
 
     LOG_INFO(Frontend, "Azahar Version: {} | {}-{}", Common::g_build_fullname, Common::g_scm_branch,
              Common::g_scm_desc);
     Settings::LogSettings();
 
     const Core::System::ResultStatus load_result{
-        system.Load(*emu_window, filepath, secondary_window.get())};
+        system.Load(*ctx->emu_window, filepath, ctx->secondary_window.get())};
 
     switch (load_result) {
     case Core::System::ResultStatus::ErrorGetLoader:
@@ -468,11 +612,46 @@ void LaunchSdlFrontend(int argc, char** argv) {
 #ifdef __unix__
     Common::Linux::StartGamemode();
 #endif
+    const auto secondary_is_open = [ctx] {
+        // if the secondary window isn't created, it shouldn't affect the main loop
+        return ctx->secondary_window ? ctx->secondary_window->IsOpen() : true;
+    };
+#if !defined(__EMSCRIPTEN__)
+    //ctx->main_render_thread = std::thread([ctx] { if (can_present) ctx->emu_window->Present(); });
+#else
+	ctx->main_loop_thread = std::thread([ctx, secondary_is_open] { 
+		while (ctx->emu_window->IsOpen() && secondary_is_open()) {
+			SdlFrontendRunLoop(ctx);
+		}
+		ExitSdlFrontend(ctx);
+		emscripten_cancel_main_loop();
+	});
+	/*auto glctx = emscripten_webgl_get_current_context();
+	assert(emscripten_webgl_make_context_current(0) == EMSCRIPTEN_RESULT_SUCCESS);
+	
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	emscripten_pthread_attr_settransferredcanvases(&attr, "#canvas");
+	int rc = pthread_create(&ctx->em_render_thread, &attr, [](void *c) -> void * {
+		EmscriptenWebGLContextAttributes attr;
+		emscripten_webgl_init_context_attributes(&attr);
+		attr.explicitSwapControl = true;
+		EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = emscripten_webgl_create_context("#canvas", &attr);
+		assert(ctx);
 
-    std::thread main_render_thread([&emu_window] { emu_window->Present(); });
-    std::thread secondary_render_thread([&secondary_window] {
-        if (secondary_window) {
-            secondary_window->Present();
+		EMSCRIPTEN_RESULT r = emscripten_webgl_make_context_current(ctx);
+		reinterpret_cast<emu_state_ctx*>(c)->emu_window->Present();
+		return nullptr;
+	}, ctx);
+	if (rc == ENOSYS) {
+		LOG_CRITICAL(Frontend, "OffscreenCanvas is not supported!\n");
+		exit(-1);
+	}
+	emscripten_webgl_make_context_current(glctx);*/
+#endif
+    ctx->secondary_render_thread = std::thread([ctx] {
+        if (ctx->secondary_window) {
+            ctx->secondary_window->Present();
         }
     });
 
@@ -483,47 +662,20 @@ void LaunchSdlFrontend(int argc, char** argv) {
                       total);
         });
 
-    const auto secondary_is_open = [&secondary_window] {
-        // if the secondary window isn't created, it shouldn't affect the main loop
-        return secondary_window ? secondary_window->IsOpen() : true;
-    };
-    while (emu_window->IsOpen() && secondary_is_open()) {
-        const auto result = system.RunLoop();
-
-        switch (result) {
-        case Core::System::ResultStatus::ShutdownRequested:
-            emu_window->RequestClose();
-            break;
-        case Core::System::ResultStatus::Success:
-            break;
-        default:
-            LOG_ERROR(Frontend, "Error in main run loop: {}", result, system.GetStatusDetails());
-            break;
-        }
+#if !defined(__EMSCRIPTEN__)
+    while (ctx->emu_window->IsOpen() && secondary_is_open()) {
+		SdlFrontendRunLoop(ctx);
     }
-    emu_window->RequestClose();
-    if (secondary_window) {
-        secondary_window->RequestClose();
-    }
-    main_render_thread.join();
-    secondary_render_thread.join();
-
-    movie.Shutdown();
-
-    auto video_dumper = system.GetVideoDumper();
-    if (video_dumper && video_dumper->IsDumping()) {
-        video_dumper->StopDumping();
-    }
-
-    Network::Shutdown();
-    InputCommon::Shutdown();
-
-    system.Shutdown();
-
-#ifdef __unix__
-    Common::Linux::StopGamemode();
+	ExitSdlFrontend(ctx);
+#else
+    frame_timeout.Start();
+	constexpr int max_loop_speed = 0;//2147483647;
+	constexpr bool simulate_infinite_loop = true;
+	emscripten_set_main_loop_arg(
+        EmSdlFrontendRunLoop,
+        ctx,
+        max_loop_speed,
+        simulate_infinite_loop
+    );
 #endif
-
-    detached_tasks.WaitForAllTasks();
-    exit(0);
 }

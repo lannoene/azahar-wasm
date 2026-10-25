@@ -18,7 +18,7 @@ constexpr std::string_view VSPicaUniformBlockDef = R"(
 #ifdef VULKAN
 layout (set = 0, binding = 0, std140) uniform vs_pica_data {
 #else
-layout (binding = 0, std140) uniform vs_pica_data {
+layout (std140) uniform vs_pica_data {
 #endif
     uint b;
     uvec4 i[4];
@@ -30,7 +30,7 @@ constexpr std::string_view VSUniformBlockDef = R"(
 #ifdef VULKAN
 layout (set = 0, binding = 1, std140) uniform vs_data {
 #else
-layout (binding = 1, std140) uniform vs_data {
+layout (std140) uniform vs_data {
 #endif
     bool enable_clip1;
     bool flip_viewport;

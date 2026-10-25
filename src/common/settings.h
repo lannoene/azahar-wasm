@@ -90,6 +90,7 @@ enum class AudioEmulation : u32 {
     HLE = 0,
     LLE = 1,
     LLEMultithreaded = 2,
+    None = 3,
 };
 
 enum class TextureFilter : u32 {
@@ -462,6 +463,7 @@ struct Values {
     SwitchableSetting<s32, true> cpu_clock_percentage{100, 5, 400, "cpu_clock_percentage"};
     SwitchableSetting<bool> is_new_3ds{true, "is_new_3ds"};
     SwitchableSetting<bool> lle_applets{true, "lle_applets"};
+    Setting<bool> use_fastinterp{true, "use_fastinterp"};
     SwitchableSetting<bool> deterministic_async_operations{false, "deterministic_async_operations"};
     SwitchableSetting<bool> enable_required_online_lle_modules{
         false, "enable_required_online_lle_modules"};

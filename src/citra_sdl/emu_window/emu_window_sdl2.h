@@ -25,6 +25,7 @@ public:
 
     /// Presents the most recent frame from the video backend
     virtual void Present() {}
+    virtual void PresentFrame() {}
 
     /// Polls window events
     void PollEvents() override;

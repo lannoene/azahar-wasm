@@ -20,6 +20,8 @@ add_library(audio_core STATIC
     hle/source.h
     lle/lle.cpp
     lle/lle.h
+    none/none.cpp
+    none/none.h
     input.h
     input_details.cpp
     input_details.h

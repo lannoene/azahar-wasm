@@ -3,11 +3,7 @@
 
 //? #version 450
 
-out gl_PerVertex {
-    vec4 gl_Position;
-};
-
-layout(location = 0) out vec2 texcoord;
+out vec2 tex_coord;
 
 #ifdef VULKAN
 #define gl_VertexID gl_VertexIndex
@@ -20,14 +16,17 @@ layout(location = 0) out vec2 texcoord;
 #define UNIFORM(n) layout (location = n) uniform
 #endif
 
-BEGIN_PUSH_CONSTANTS
-UNIFORM(0) vec2 tex_scale;
-UNIFORM(1) vec2 tex_offset;
-END_PUSH_CONSTANTS
+//BEGIN_PUSH_CONSTANTS
+//UNIFORM(0) vec2 tex_scale;
+//UNIFORM(1) vec2 tex_offset;
+//END_PUSH_CONSTANTS
+
+uniform vec2 tex_scale;
+uniform vec2 tex_offset;
 
 void main() {
     float x = float((gl_VertexID & 1) << 2);
     float y = float((gl_VertexID & 2) << 1);
     gl_Position = vec4(x - 1.0, y - 1.0, 0.0, 1.0);
-    texcoord = fma(vec2(x, y) / 2.0, tex_scale, tex_offset);
+    tex_coord = ((vec2(x, y) / 2.0) * tex_scale) + tex_offset;
 }

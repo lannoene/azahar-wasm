@@ -34,7 +34,7 @@ struct TextureInfo {
 
 /// Structure used for storing information about the display target for each 3DS screen
 struct ScreenInfo {
-    GLuint display_texture;
+    GLuint display_texture; // tex_unit0
     Common::Rectangle<float> display_texcoords;
     TextureInfo texture;
 };

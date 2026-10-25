@@ -53,16 +53,25 @@ GLsizeiptr OGLStreamBuffer::GetSize() const {
     return buffer_size;
 }
 
+GLenum OGLStreamBuffer::GetTarget() const {
+    return gl_target;
+}
+
 std::tuple<u8*, GLintptr, bool> OGLStreamBuffer::Map(GLsizeiptr size, GLintptr alignment) {
     ASSERT_MSG(size <= buffer_size, "Requested size {} exceeds buffer size {}", size, buffer_size);
     ASSERT(alignment <= buffer_size);
     mapped_size = size;
+    glBindBuffer(gl_target, gl_buffer.handle);
 
     if (alignment > 0) {
         buffer_pos = Common::AlignUp<std::size_t>(buffer_pos, alignment);
     }
 
+#ifdef __EMSCRIPTEN__
+    bool invalidate = true; // WEBGL: glMapBufferRange access must include INVALIDATE_BUFFER or INVALIDATE_RANGE
+#else
     bool invalidate = false;
+#endif
     if (buffer_pos + size > buffer_size) {
         buffer_pos = 0;
         invalidate = true;
@@ -76,7 +85,7 @@ std::tuple<u8*, GLintptr, bool> OGLStreamBuffer::Map(GLsizeiptr size, GLintptr a
         MICROPROFILE_SCOPE(OpenGL_StreamBuffer);
         GLbitfield flags = GL_MAP_WRITE_BIT | (persistent ? GL_MAP_PERSISTENT_BIT : 0) |
                            (coherent ? GL_MAP_COHERENT_BIT : GL_MAP_FLUSH_EXPLICIT_BIT) |
-                           (invalidate ? GL_MAP_INVALIDATE_BUFFER_BIT : GL_MAP_UNSYNCHRONIZED_BIT);
+                           (invalidate ? GL_MAP_INVALIDATE_BUFFER_BIT : /* GL_MAP_UNSYNCHRONIZED_BIT */ 0);
         mapped_ptr = static_cast<u8*>(
             glMapBufferRange(gl_target, buffer_pos, buffer_size - buffer_pos, flags));
         mapped_offset = buffer_pos;
@@ -89,10 +98,12 @@ void OGLStreamBuffer::Unmap(GLsizeiptr size) {
     ASSERT(size <= mapped_size);
 
     if (!coherent && size > 0) {
+        glBindBuffer(gl_target, gl_buffer.handle);
         glFlushMappedBufferRange(gl_target, buffer_pos - mapped_offset, size);
     }
 
     if (!persistent) {
+        glBindBuffer(gl_target, gl_buffer.handle);
         glUnmapBuffer(gl_target);
     }
 

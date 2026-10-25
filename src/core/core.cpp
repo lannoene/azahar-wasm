@@ -8,6 +8,7 @@
 #include "audio_core/dsp_interface.h"
 #include "audio_core/hle/hle.h"
 #include "audio_core/lle/lle.h"
+#include "audio_core/none/none.h"
 #include "common/arch.h"
 #include "common/logging/log.h"
 #include "common/settings.h"
@@ -20,6 +21,9 @@
 #include "core/arm/dynarmic/arm_dynarmic.h"
 #endif
 #include "core/arm/dyncom/arm_dyncom.h"
+#ifdef HAVE_FASTINTERP
+#include "core/arm/fastinterp/fastinterp.h"
+#endif
 #include "core/cheats/cheats.h"
 #include "core/core.h"
 #include "core/core_timing.h"
@@ -477,6 +481,13 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
         }
         LOG_WARNING(Core, "CPU JIT requested, but Dynarmic not available");
 #endif
+#ifdef HAVE_FASTINTERP
+    } else if (Settings::values.use_fastinterp) {
+        for (u32 i = 0; i < num_cores; ++i) {
+            cpu_cores.push_back(std::make_shared<FastInterp::ARM_FastInterp>(*this, *memory, i,
+                                                                             timing->GetTimer(i)));
+        }
+#endif
     } else {
         for (u32 i = 0; i < num_cores; ++i) {
             cpu_cores.push_back(
@@ -491,6 +502,8 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
     const auto audio_emulation = Settings::values.audio_emulation.GetValue();
     if (audio_emulation == Settings::AudioEmulation::HLE) {
         dsp_core = std::make_unique<AudioCore::DspHle>(*this);
+    } else if (audio_emulation == Settings::AudioEmulation::None) {
+        dsp_core = std::make_unique<AudioCore::DspNone>(*this);
     } else {
         const bool multithread = audio_emulation == Settings::AudioEmulation::LLEMultithreaded;
         dsp_core = std::make_unique<AudioCore::DspLle>(*this, multithread);

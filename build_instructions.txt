@@ -1,0 +1,6 @@
+just ran git clean because i thought it would remove the .git directory and it deleted the only copy of a text document which specified build instructions on how to compile a nonstandard program, which i literally can't develop anymore because i lost the instructions. the files on my C drive were immediately overwritten and are now unrecoverable.
+this is one of those situations where you just have to give up
+i still have the cmake cache though so maybe i could look at that
+
+----
+cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="/opt/devkitpro/msys2/clang64/lib/emscripten/cmake/Modules/Platform/Emscripten.cmake" ..

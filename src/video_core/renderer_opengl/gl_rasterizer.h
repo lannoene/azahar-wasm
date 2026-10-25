@@ -102,6 +102,8 @@ private:
     /// Setup geometry shader for AccelerateDrawBatch
     bool SetupGeometryShader();
 
+    void SetupSWShaderVAttribs();
+
 private:
     Driver& driver;
     OpenGLState state;

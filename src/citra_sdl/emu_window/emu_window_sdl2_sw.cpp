@@ -62,35 +62,39 @@ std::unique_ptr<Frontend::GraphicsContext> EmuWindow_SDL2_SW::CreateSharedContex
     return std::make_unique<DummyContext>();
 }
 
-void EmuWindow_SDL2_SW::Present() {
+void EmuWindow_SDL2_SW::PresentFrame() {
+    using VideoCore::ScreenId;
+    
     const auto layout{Layout::DefaultFrameLayout(
         Core::kScreenTopWidth, Core::kScreenTopHeight + Core::kScreenBottomHeight, false, false)};
+    
+    SDL_SetRenderDrawColor(renderer,
+                           static_cast<Uint8>(Settings::values.bg_red.GetValue() * 255),
+                           static_cast<Uint8>(Settings::values.bg_green.GetValue() * 255),
+                           static_cast<Uint8>(Settings::values.bg_blue.GetValue() * 255), 0xFF);
+    SDL_RenderClear(renderer);
 
-    using VideoCore::ScreenId;
+    const auto draw_screen = [&](ScreenId screen_id) {
+        const auto dst_rect =
+            screen_id == ScreenId::TopLeft ? layout.top_screen : layout.bottom_screen;
+        SDL_Rect sdl_rect{static_cast<int>(dst_rect.left), static_cast<int>(dst_rect.top),
+                          static_cast<int>(dst_rect.GetWidth()),
+                          static_cast<int>(dst_rect.GetHeight())};
+        SDL_Surface *screen = LoadFramebuffer(screen_id);
+        SDL_BlitSurface(screen, nullptr, window_surface, &sdl_rect);
+        SDL_FreeSurface(screen);
+    };
 
+    draw_screen(ScreenId::TopLeft);
+    draw_screen(ScreenId::Bottom);
+
+    SDL_RenderPresent(renderer);
+    SDL_UpdateWindowSurface(render_window);
+}
+
+void EmuWindow_SDL2_SW::Present() {
     while (IsOpen()) {
-        SDL_SetRenderDrawColor(renderer,
-                               static_cast<Uint8>(Settings::values.bg_red.GetValue() * 255),
-                               static_cast<Uint8>(Settings::values.bg_green.GetValue() * 255),
-                               static_cast<Uint8>(Settings::values.bg_blue.GetValue() * 255), 0xFF);
-        SDL_RenderClear(renderer);
-
-        const auto draw_screen = [&](ScreenId screen_id) {
-            const auto dst_rect =
-                screen_id == ScreenId::TopLeft ? layout.top_screen : layout.bottom_screen;
-            SDL_Rect sdl_rect{static_cast<int>(dst_rect.left), static_cast<int>(dst_rect.top),
-                              static_cast<int>(dst_rect.GetWidth()),
-                              static_cast<int>(dst_rect.GetHeight())};
-            SDL_Surface* screen = LoadFramebuffer(screen_id);
-            SDL_BlitSurface(screen, nullptr, window_surface, &sdl_rect);
-            SDL_FreeSurface(screen);
-        };
-
-        draw_screen(ScreenId::TopLeft);
-        draw_screen(ScreenId::Bottom);
-
-        SDL_RenderPresent(renderer);
-        SDL_UpdateWindowSurface(render_window);
+        PresentFrame();
     }
 }
 
@@ -99,8 +103,9 @@ SDL_Surface* EmuWindow_SDL2_SW::LoadFramebuffer(VideoCore::ScreenId screen_id) {
     const auto& info = renderer.Screen(screen_id);
     const int width = static_cast<int>(info.width);
     const int height = static_cast<int>(info.height);
+	// someone swapped the width and the height... someone else fix this please!!
     SDL_Surface* surface =
-        SDL_CreateRGBSurfaceWithFormat(0, width, height, 0, SDL_PIXELFORMAT_ABGR8888);
+        SDL_CreateRGBSurfaceWithFormat(0, height, width, 0, SDL_PIXELFORMAT_ABGR8888);
     SDL_LockSurface(surface);
     std::memcpy(surface->pixels, info.pixels.data(), info.pixels.size());
     SDL_UnlockSurface(surface);

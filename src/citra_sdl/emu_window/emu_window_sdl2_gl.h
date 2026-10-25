@@ -19,6 +19,7 @@ public:
     ~EmuWindow_SDL2_GL();
 
     void Present() override;
+    void PresentFrame() override;
     std::unique_ptr<GraphicsContext> CreateSharedContext() const override;
     void MakeCurrent() override;
     void DoneCurrent() override;

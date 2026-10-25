@@ -3,7 +3,6 @@
 // Refer to the license.txt file included.
 
 #include <thread>
-#include <boost/asio.hpp>
 #include "common/common_types.h"
 #include "common/logging/log.h"
 #include "core/rpc/packet.h"
@@ -13,30 +12,31 @@ namespace Core::RPC {
 
 class UDPServer::Impl {
 public:
-    explicit Impl(std::function<void(std::unique_ptr<Packet>)> new_request_callback)
+    explicit Impl(std::function<void(std::unique_ptr<Packet>)> new_request_callback) {
         // Use a random high port
         // TODO: Make configurable or increment port number on failure
-        : socket(io_context, boost::asio::ip::udp::endpoint(boost::asio::ip::udp::v4(), 45987)),
-          new_request_callback(std::move(new_request_callback)) {
+        //: socket(io_context, boost::asio::ip::udp::endpoint(boost::asio::ip::udp::v4(), 45987)),
+        //  new_request_callback(std::move(new_request_callback)) {
 
-        StartReceive();
-        worker_thread = std::thread([this] { io_context.run(); });
+        //StartReceive();
+        //worker_thread = std::thread([this] { io_context.run(); });
     }
 
     ~Impl() {
-        io_context.stop();
-        worker_thread.join();
+        //io_context.stop();
+        //worker_thread.join();
     }
 
 private:
     void StartReceive() {
-        socket.async_receive_from(boost::asio::buffer(request_buffer), remote_endpoint,
+        /*socket.async_receive_from(boost::asio::buffer(request_buffer), remote_endpoint,
                                   [this](const boost::system::error_code& error, std::size_t size) {
                                       HandleReceive(error, size);
-                                  });
+                                  });*/
     }
 
-    void HandleReceive(const boost::system::error_code& error, std::size_t size) {
+    //void HandleReceive(const boost::system::error_code& error, std::size_t size) {
+        /*
         if (error) {
             LOG_WARNING(RPC_Server, "Failed to receive data on UDP socket: {}", error.message());
         } else if (size >= MIN_PACKET_SIZE && size <= MAX_PACKET_SIZE) {
@@ -55,10 +55,11 @@ private:
         } else {
             LOG_WARNING(RPC_Server, "Received message with wrong size: {}", size);
         }
-        StartReceive();
-    }
+        StartReceive();*/
+    //}
 
-    void SendReply(boost::asio::ip::udp::endpoint endpoint, Packet& reply_packet) {
+    //void SendReply(boost::asio::ip::udp::endpoint endpoint, Packet& reply_packet) {
+        /*
         std::vector<u8> reply_buffer(MIN_PACKET_SIZE + reply_packet.GetPacketDataSize());
         auto reply_header = reply_packet.GetHeader();
 
@@ -75,9 +76,9 @@ private:
             LOG_INFO(RPC_Server, "Sent reply version({}) id=({}) type=({}) size=({})",
                      reply_packet.GetVersion(), reply_packet.GetId(), reply_packet.GetPacketType(),
                      reply_packet.GetPacketDataSize());
-        }
-    }
-
+        }*/
+    //}
+/*
     std::thread worker_thread;
 
     boost::asio::io_context io_context;
@@ -85,7 +86,7 @@ private:
     std::array<u8, MAX_PACKET_SIZE> request_buffer;
     boost::asio::ip::udp::endpoint remote_endpoint;
 
-    std::function<void(std::unique_ptr<Packet>)> new_request_callback;
+    std::function<void(std::unique_ptr<Packet>)> new_request_callback;*/
 };
 
 UDPServer::UDPServer(std::function<void(std::unique_ptr<Packet>)> new_request_callback)

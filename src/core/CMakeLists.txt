@@ -495,7 +495,7 @@ add_library(citra_core STATIC
 
 create_target_directory_groups(citra_core)
 
-target_link_libraries(citra_core PUBLIC citra_common PRIVATE audio_core network video_core)
+target_link_libraries(citra_core PUBLIC citra_common PRIVATE audio_core network video_core emscripten)
 target_link_libraries(citra_core PRIVATE Boost::boost Boost::serialization Boost::iostreams httplib)
 target_link_libraries(citra_core PUBLIC dds-ktx PRIVATE cryptopp fmt lodepng open_source_archives)
 
@@ -529,6 +529,20 @@ if ("x86_64" IN_LIST ARCHITECTURE OR "arm64" IN_LIST ARCHITECTURE)
         arm/dynarmic/arm_tick_counts.h
     )
     target_link_libraries(citra_core PRIVATE dynarmic)
+endif()
+
+# FastInterp's dispatch loop requires GCC/Clang computed goto; MSVC builds
+# fall back to DynCom when the JIT is off.
+if (NOT MSVC)
+    target_compile_definitions(citra_core PUBLIC HAVE_FASTINTERP)
+    target_sources(citra_core PRIVATE
+        arm/fastinterp/fastinterp.cpp
+        arm/fastinterp/fastinterp.h
+        arm/fastinterp/fastinterp_cache.h
+        arm/fastinterp/fastinterp_decode.cpp
+        arm/fastinterp/fastinterp_flags.h
+        arm/fastinterp/fastinterp_types.h
+    )
 endif()
 
 if (CITRA_USE_PRECOMPILED_HEADERS)

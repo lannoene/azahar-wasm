@@ -105,7 +105,7 @@ static constexpr std::array<FormatTuple, 8> CUSTOM_TUPLES = {{
     glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
     if (!debug_name.empty()) {
-        glObjectLabel(GL_TEXTURE, texture.handle, -1, debug_name.data());
+        //glObjectLabel(GL_TEXTURE, texture.handle, -1, debug_name.data());
     }
 
     return texture;
@@ -268,10 +268,31 @@ bool TextureRuntime::CopyTextures(Surface& source, Surface& dest,
         dest.texture_type == VideoCore::TextureType::CubeMap ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
 
     for (const auto& copy : copies) {
-        glCopyImageSubData(source.Handle(), src_textarget, copy.src_level, copy.src_offset.x,
+        /*glCopyImageSubData(source.Handle(), src_textarget, copy.src_level, copy.src_offset.x,
                            copy.src_offset.y, copy.src_layer, dest.Handle(), dest_textarget,
                            copy.dst_level, copy.dst_offset.x, copy.dst_offset.y, copy.dst_layer,
-                           copy.extent.width, copy.extent.height, 1);
+                           copy.extent.width, copy.extent.height, 1);*/
+        // Fallback to BlitTextures for now.
+        // Another option is to use a passthrough shader: https://stackoverflow.com/questions/23981016/best-method-to-copy-texture-to-texture
+        VideoCore::TextureBlit blit = {
+            .src_level = copy.src_level,
+            .dst_level = copy.dst_level,
+            .src_layer = copy.src_layer,
+            .dst_layer = copy.dst_layer,
+            .src_rect = Common::Rectangle(
+                copy.src_offset.x,
+                copy.src_offset.y,
+                copy.src_offset.x + copy.extent.width,
+                copy.src_offset.y + copy.extent.height
+            ),
+            .dst_rect = Common::Rectangle(
+                copy.dst_offset.x,
+                copy.dst_offset.y,
+                copy.dst_offset.x + copy.extent.width,
+                copy.dst_offset.y + copy.extent.height
+            )
+        };
+        BlitTextures(source, dest, blit);
     }
     return true;
 }
@@ -623,10 +644,10 @@ Framebuffer::Framebuffer(TextureRuntime& runtime, const VideoCore::FramebufferPa
     state.Apply();
 
     if (shadow_rendering) {
-        glFramebufferParameteri(GL_DRAW_FRAMEBUFFER, GL_FRAMEBUFFER_DEFAULT_WIDTH,
+        /*glFramebufferParameteri(GL_DRAW_FRAMEBUFFER, GL_FRAMEBUFFER_DEFAULT_WIDTH,
                                 color->width * res_scale);
         glFramebufferParameteri(GL_DRAW_FRAMEBUFFER, GL_FRAMEBUFFER_DEFAULT_HEIGHT,
-                                color->height * res_scale);
+                                color->height * res_scale);*/
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0,
                                0);
@@ -670,7 +691,9 @@ Sampler::Sampler(TextureRuntime&, VideoCore::SamplerParams params) {
     glSamplerParameteri(handle, GL_TEXTURE_WRAP_S, wrap_s);
     glSamplerParameteri(handle, GL_TEXTURE_WRAP_T, wrap_t);
 
+#ifndef __EMSCRIPTEN__
     glSamplerParameterfv(handle, GL_TEXTURE_BORDER_COLOR, gl_color.AsArray());
+#endif
 
     glSamplerParameterf(handle, GL_TEXTURE_MIN_LOD, lod_min);
     glSamplerParameterf(handle, GL_TEXTURE_MAX_LOD, lod_max);

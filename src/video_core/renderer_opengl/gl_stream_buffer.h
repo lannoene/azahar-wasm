@@ -19,6 +19,7 @@ public:
 
     GLuint GetHandle() const;
     GLsizeiptr GetSize() const;
+    GLenum GetTarget() const;
 
     /*
      * Allocates a linear chunk of memory in the GPU buffer with at least "size" bytes

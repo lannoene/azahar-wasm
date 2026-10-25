@@ -20,6 +20,8 @@
 #include "video_core/right_eye_disabler.h"
 #include "video_core/video_core.h"
 
+#include "emscripten/interface.h"
+
 namespace VideoCore {
 
 constexpr VAddr VADDR_LCD = 0x1ED02000;
@@ -86,6 +88,16 @@ void GPU::ClearAll(bool flush) {
 }
 
 void GPU::Execute(const Service::GSP::Command& command) {
+#ifndef __EMSCRIPTEN__
+    ExecuteInternal(command);
+#else
+    Em::RunOnMainThread([&] {
+        ExecuteInternal(command);
+    });
+#endif
+}
+
+void GPU::ExecuteInternal(const Service::GSP::Command& command) {
     using Service::GSP::CommandId;
     auto& regs = impl->pica.regs;
 
@@ -411,8 +423,15 @@ void GPU::MemoryTransfer() {
 }
 
 void GPU::VBlankCallback(std::uintptr_t user_data, s64 cycles_late) {
-    // Present renderered frame.
+    // Present renderered frame. run on main thread
+#ifndef __EMSCRIPTEN__
     impl->renderer->SwapBuffers();
+#else
+    Em::RunOnMainThread([&] {
+        impl->renderer->SwapBuffers();
+        can_present = true;
+    });
+#endif
 
     // Signal to GSP that GPU interrupt has occurred
     impl->signal_interrupt(Service::GSP::InterruptId::PDC0);

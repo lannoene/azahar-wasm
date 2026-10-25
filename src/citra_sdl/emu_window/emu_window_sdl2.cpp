@@ -15,6 +15,7 @@
 #include "input_common/main.h"
 #include "input_common/motion_emu.h"
 #include "network/network.h"
+#include "emscripten/interface.h"
 
 void EmuWindow_SDL2::OnMouseMotion(s32 x, s32 y) {
     TouchMoved((unsigned)std::max(x, 0), (unsigned)std::max(y, 0));
@@ -171,6 +172,7 @@ void EmuWindow_SDL2::PollEvents() {
 
     // SDL_PollEvent returns 0 when there are no more events in the event queue
     while (SDL_PollEvent(&event)) {
+        //LOG_INFO(Frontend, "Got event");
         if (GetEventWindowId(event) != render_window_id) {
             other_window_events.push_back(event);
             continue;
@@ -247,6 +249,7 @@ void EmuWindow_SDL2::UpdateFramerateCounter() {
                         Common::g_scm_branch, Common::g_scm_desc, results.game_fps,
                         results.emulation_speed * 100.0f);
         SDL_SetWindowTitle(render_window, title.c_str());
+        Em::SetInfoTitle(title);
         last_time = current_time;
     }
 }

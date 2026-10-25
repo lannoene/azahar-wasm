@@ -43,7 +43,7 @@ public:
         if (offset > size) {
             return ResultWriteBeyondEnd;
         } else if (offset == size) {
-            return 0ULL;
+            return size_t{};
         }
 
         if (offset + length > size) {

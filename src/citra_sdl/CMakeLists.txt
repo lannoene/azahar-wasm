@@ -9,6 +9,8 @@ add_library(citra_sdl STATIC EXCLUDE_FROM_ALL
     citra_sdl.cpp
     precompiled_headers.h
     resource.h
+    applets/swkbd.cpp
+    applets/swkbd.h
 )
 
 if (ENABLE_SOFTWARE_RENDERER)

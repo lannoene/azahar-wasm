@@ -95,6 +95,8 @@ public:
     }
 
     void ReportLoadingProgramID(u64 program_ID);
+    
+    std::atomic_bool can_present{};
 
 private:
     void SubmitCmdList(u32 index);
@@ -105,6 +107,8 @@ private:
     void MemoryTransfer();
 
     void VBlankCallback(uintptr_t user_data, s64 cycles_late);
+    
+    void ExecuteInternal(const Service::GSP::Command& command);
 
     friend class boost::serialization::access;
     template <class Archive>
