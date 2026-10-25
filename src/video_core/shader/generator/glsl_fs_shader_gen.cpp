@@ -1308,6 +1308,11 @@ void FragmentModule::DefineBindingsVK() {
 
 void FragmentModule::DefineBindingsGL() {
     // Uniform and texture buffers
+    out += R"(
+layout (std140) uniform texture_buffer_lut_lf_data {
+    vec4 texture_buffer_lut_lf[50176 / 16];
+};
+)";
     out += FSUniformBlockDef;
     //out += "layout(binding = 3) uniform samplerBuffer texture_buffer_lut_lf;\n";
     //out += "layout(binding = 4) uniform samplerBuffer texture_buffer_lut_rg;\n";
@@ -1383,7 +1388,14 @@ void FragmentModule::DefineLightingHelpers() {
 
     out += R"(
 float LookupLightingLUT(int lut_index, int index, float delta) {
-    vec2 entry = texelFetch(texture_buffer_lut_lf, lighting_lut_offset[lut_index >> 2][lut_index & 3] + index).rg;
+    //texelFetch(texture_buffer_lut_lf, lighting_lut_offset[lut_index >> 2][lut_index & 3] + index).rg;
+    int lut_index_aligned = (lighting_lut_offset[lut_index >> 2][lut_index & 3] + index) / 2;
+    vec2 entry;
+    if (index % 2 == 0) { // we're on the bottom half
+        entry = texture_buffer_lut_lf[lut_index_aligned].rg;
+    } else { // we're on the top half
+        entry = texture_buffer_lut_lf[lut_index_aligned].ba;
+    }
     return entry.r + entry.g * delta;
 }
 

@@ -431,18 +431,6 @@ void RendererOpenGL::ReloadShader() {
     uniform_layer = glGetUniformLocation(shader.handle, "layer");
     attrib_position = glGetAttribLocation(shader.handle, "vert_position");
     attrib_tex_coord = glGetAttribLocation(shader.handle, "vert_tex_coord");
-    auto vs_data_index = glGetUniformBlockIndex(shader.handle, "vs_data");
-    if (vs_data_index != GL_INVALID_INDEX) {
-        glUniformBlockBinding(shader.handle, vs_data_index, UniformBindings::VSData);
-    }
-    auto fs_data_index = glGetUniformBlockIndex(shader.handle, "fs_data");
-    if (fs_data_index != GL_INVALID_INDEX) {
-        glUniformBlockBinding(shader.handle, fs_data_index, UniformBindings::FSData);
-    }
-    auto vs_pica_data_index = glGetUniformBlockIndex(shader.handle, "vs_pica_data");
-    if (vs_pica_data_index != GL_INVALID_INDEX) {
-        glUniformBlockBinding(shader.handle, vs_pica_data_index, UniformBindings::VSPicaData);
-    }
 }
 
 void RendererOpenGL::ConfigureFramebufferTexture(TextureInfo& texture,

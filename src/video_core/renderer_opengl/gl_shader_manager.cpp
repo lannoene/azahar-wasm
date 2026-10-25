@@ -422,6 +422,22 @@ void ShaderProgramManager::ApplyTo(OpenGLState& state, bool accurate_mul) {
             disk_cache.SaveDumpToFile(unique_identifier, cached_program.handle, accurate_mul);
         }
         state.draw.shader_program = cached_program.handle;
+        auto vs_data_index = glGetUniformBlockIndex(cached_program.handle, "vs_data");
+        if (vs_data_index != GL_INVALID_INDEX) {
+            glUniformBlockBinding(cached_program.handle, vs_data_index, UniformBindings::VSData);
+        }
+        auto fs_data_index = glGetUniformBlockIndex(cached_program.handle, "fs_data");
+        if (fs_data_index != GL_INVALID_INDEX) {
+            glUniformBlockBinding(cached_program.handle, fs_data_index, UniformBindings::FSData);
+        }
+        auto vs_pica_data_index = glGetUniformBlockIndex(cached_program.handle, "vs_pica_data");
+        if (vs_pica_data_index != GL_INVALID_INDEX) {
+            glUniformBlockBinding(cached_program.handle, vs_pica_data_index, UniformBindings::VSPicaData);
+        }
+        auto texture_buffer_lut_lf_index = glGetUniformBlockIndex(cached_program.handle, "texture_buffer_lut_lf_data");
+        if (texture_buffer_lut_lf_index != GL_INVALID_INDEX) {
+            glUniformBlockBinding(cached_program.handle, texture_buffer_lut_lf_index, UniformBindings::TextureLFBufferData);
+        }
     }
 }
 

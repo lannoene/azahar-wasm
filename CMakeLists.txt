@@ -96,7 +96,7 @@ if (EMSCRIPTEN)
 	-msimd128
     )
     add_compile_options(
-	-O1
+	-O3
     )
     add_compile_options(
 	-sINVOKE_RUN=0
@@ -177,7 +177,7 @@ if (EMSCRIPTEN)
 	-sMAXIMUM_MEMORY=8GB
     )
     add_link_options(
-	-O1
+	-O3
     )
 endif()
 

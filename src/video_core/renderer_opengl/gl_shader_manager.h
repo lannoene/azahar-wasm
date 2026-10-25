@@ -29,6 +29,7 @@ enum UniformBindings {
     VSPicaData = 0,
     VSData = 1,
     FSData = 2,
+    TextureLFBufferData = 3,
 };
 
 /// A class that manage different shader stages and configures them with given config data.

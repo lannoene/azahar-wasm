@@ -97,13 +97,18 @@ std::tuple<u8*, GLintptr, bool> OGLStreamBuffer::Map(GLsizeiptr size, GLintptr a
 void OGLStreamBuffer::Unmap(GLsizeiptr size) {
     ASSERT(size <= mapped_size);
 
+    bool bound = false;
+
     if (!coherent && size > 0) {
         glBindBuffer(gl_target, gl_buffer.handle);
         glFlushMappedBufferRange(gl_target, buffer_pos - mapped_offset, size);
+        bound = true;
     }
 
     if (!persistent) {
-        glBindBuffer(gl_target, gl_buffer.handle);
+        if (!bound) {
+            glBindBuffer(gl_target, gl_buffer.handle);
+        }
         glUnmapBuffer(gl_target);
     }
 

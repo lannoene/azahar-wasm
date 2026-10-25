@@ -89,9 +89,9 @@ RasterizerOpenGL::RasterizerOpenGL(Memory::MemorySystem& memory, Pica::PicaCore&
       res_cache{memory, custom_tex_manager, runtime, regs, renderer},
       vertex_buffer{driver, GL_ARRAY_BUFFER, VERTEX_BUFFER_SIZE},
       uniform_buffer{driver, GL_UNIFORM_BUFFER, UNIFORM_BUFFER_SIZE},
-      index_buffer{driver, GL_ELEMENT_ARRAY_BUFFER, INDEX_BUFFER_SIZE},
-      texture_buffer{driver, GL_UNIFORM_BUFFER, TEXTURE_BUFFER_SIZE},
-      texture_lf_buffer{driver, GL_UNIFORM_BUFFER, TEXTURE_BUFFER_SIZE} {
+      index_buffer{driver, GL_ELEMENT_ARRAY_BUFFER, INDEX_BUFFER_SIZE}//,
+      /*texture_buffer{driver, GL_UNIFORM_BUFFER, TEXTURE_BUFFER_SIZE},
+      texture_lf_buffer{driver, GL_UNIFORM_BUFFER, TEXTURE_BUFFER_SIZE}*/ {
 
     // Clipping plane 0 is always enabled for PICA fixed clip plane z <= 0
     state.clip_distance[0] = true;
@@ -107,6 +107,8 @@ RasterizerOpenGL::RasterizerOpenGL(Memory::MemorySystem& memory, Pica::PicaCore&
         Common::AlignUp<std::size_t>(sizeof(VSUniformData), uniform_buffer_alignment);
     uniform_size_aligned_fs =
         Common::AlignUp<std::size_t>(sizeof(FSUniformData), uniform_buffer_alignment);
+    uniform_size_aligned_lut_lf =
+        Common::AlignUp<std::size_t>(max_lut_lf_size, uniform_buffer_alignment);
 
     // Set vertex attributes for software shader path
     state.draw.vertex_array = sw_vao.handle;
@@ -144,13 +146,13 @@ RasterizerOpenGL::RasterizerOpenGL(Memory::MemorySystem& memory, Pica::PicaCore&
     glEnableVertexAttribArray(ATTRIBUTE_VIEW);
 
     // Allocate and bind texture buffer lut textures
-    texture_buffer_lut_lf.Create();
+    /*texture_buffer_lut_lf.Create();
     texture_buffer_lut_rg.Create();
     texture_buffer_lut_rgba.Create();
     state.texture_buffer_lut_lf.texture_buffer = texture_buffer_lut_lf.handle;
     state.texture_buffer_lut_rg.texture_buffer = texture_buffer_lut_rg.handle;
     state.texture_buffer_lut_rgba.texture_buffer = texture_buffer_lut_rgba.handle;
-    state.Apply();
+    state.Apply();*/
     //glActiveTexture(TextureUnits::TextureBufferLUT_LF.Enum());
     //glTexBuffer(GL_TEXTURE_BUFFER, GL_RG32F, texture_lf_buffer.GetHandle());
     //glActiveTexture(TextureUnits::TextureBufferLUT_RG.Enum());
@@ -614,8 +616,7 @@ bool RasterizerOpenGL::Draw(bool accelerate, bool is_indexed) {
     curr_shader_manager->UseFragmentShader(regs, user_config);
 
     // Sync the LUTs within the texture buffer
-    SyncAndUploadLUTs();
-    SyncAndUploadLUTsLF();
+    //SyncAndUploadLUTs();
 
     // Sync the uniform data
     UploadUniforms(accelerate);
@@ -872,57 +873,8 @@ bool RasterizerOpenGL::AccelerateDisplay(const Pica::FramebufferConfig& config,
     return true;
 }
 
-void RasterizerOpenGL::SyncAndUploadLUTsLF() {
-    constexpr std::size_t max_size =
-        sizeof(Common::Vec2f) * 256 * Pica::LightingRegs::NumLightingSampler +
-        sizeof(Common::Vec2f) * 128; // fog
-
-    if (!pica.lighting.lut_dirty && !pica.fog.lut_dirty) {
-        return;
-    }
-
-    std::size_t bytes_used = 0;
-    glBindBuffer(GL_UNIFORM_BUFFER, texture_lf_buffer.GetHandle());
-    const auto [buffer, offset, invalidate] =
-        texture_lf_buffer.Map(max_size, sizeof(Common::Vec4f));
-
-    if (invalidate) {
-        pica.lighting.lut_dirty = pica.lighting.LutAllDirty;
-        pica.fog.lut_dirty = true;
-    }
-
-    // Sync the lighting luts
-    while (pica.lighting.lut_dirty) {
-        const u32 index = std::countr_zero(pica.lighting.lut_dirty);
-        pica.lighting.lut_dirty &= ~(1 << index);
-
-        Common::Vec2f* new_data = reinterpret_cast<Common::Vec2f*>(buffer + bytes_used);
-        const auto& source_lut = pica.lighting.luts[index];
-        for (u32 i = 0; i < source_lut.size(); i++) {
-            new_data[i] = {source_lut[i].ToFloat(), source_lut[i].DiffToFloat()};
-        }
-        fs_data.lighting_lut_offset[index / 4][index % 4] =
-            static_cast<int>((offset + bytes_used) / sizeof(Common::Vec2f));
-        fs_data_dirty = true;
-        bytes_used += source_lut.size() * sizeof(Common::Vec2f);
-    }
-
-    // Sync the fog lut
-    if (pica.fog.lut_dirty) {
-        Common::Vec2f* new_data = reinterpret_cast<Common::Vec2f*>(buffer + bytes_used);
-        for (u32 i = 0; i < pica.fog.lut.size(); i++) {
-            new_data[i] = {pica.fog.lut[i].ToFloat(), pica.fog.lut[i].DiffToFloat()};
-        }
-        fs_data.fog_lut_offset = static_cast<int>((offset + bytes_used) / sizeof(Common::Vec2f));
-        fs_data_dirty = true;
-        bytes_used += pica.fog.lut.size() * sizeof(Common::Vec2f);
-        pica.fog.lut_dirty = false;
-    }
-
-    texture_lf_buffer.Unmap(bytes_used);
-}
-
 void RasterizerOpenGL::SyncAndUploadLUTs() {
+    /*
     constexpr std::size_t max_size =
         sizeof(Common::Vec2f) * 128 * 3 + // proctex: noise + color + alpha
         sizeof(Common::Vec4f) * 256 +     // proctex
@@ -992,7 +944,7 @@ void RasterizerOpenGL::SyncAndUploadLUTs() {
 
     pica.proctex.table_dirty = 0;
 
-    texture_buffer.Unmap(bytes_used);
+    texture_buffer.Unmap(bytes_used);*/
 }
 
 void RasterizerOpenGL::UploadUniforms(bool accelerate_draw) {
@@ -1001,16 +953,57 @@ void RasterizerOpenGL::UploadUniforms(bool accelerate_draw) {
     state.Apply();
 
     const bool sync_vs_pica = accelerate_draw && pica.vs_setup.uniforms_dirty;
-    if (!sync_vs_pica && !vs_data_dirty && !fs_data_dirty) {
+    if (!sync_vs_pica && !vs_data_dirty && !fs_data_dirty && !pica.lighting.lut_dirty && !pica.fog.lut_dirty) {
         return;
     }
 
     std::size_t uniform_size =
-        uniform_size_aligned_vs_pica + uniform_size_aligned_vs + uniform_size_aligned_fs;
+        uniform_size_aligned_vs_pica + uniform_size_aligned_vs + uniform_size_aligned_fs + uniform_size_aligned_lut_lf;
     std::size_t used_bytes = 0;
 
     const auto [uniforms, offset, invalidate] =
         uniform_buffer.Map(uniform_size, uniform_buffer_alignment);
+
+    // SyncAndUploadLUTsLF
+    if (invalidate) {
+        pica.lighting.lut_dirty = pica.lighting.LutAllDirty;
+        pica.fog.lut_dirty = true;
+    }
+
+    auto lut_lf_data_offset = used_bytes;
+
+    // Sync the lighting luts
+    while (pica.lighting.lut_dirty) {
+        const u32 index = std::countr_zero(pica.lighting.lut_dirty);
+        pica.lighting.lut_dirty &= ~(1 << index);
+
+        Common::Vec2f* new_data = reinterpret_cast<Common::Vec2f*>(uniforms + used_bytes);
+        const auto& source_lut = pica.lighting.luts[index];
+        for (u32 i = 0; i < source_lut.size(); i++) {
+            new_data[i] = {source_lut[i].ToFloat(), source_lut[i].DiffToFloat()};
+        }
+        fs_data.lighting_lut_offset[index / 4][index % 4] =
+            static_cast<int>((used_bytes) / sizeof(Common::Vec2f));
+        fs_data_dirty = true;
+        used_bytes += source_lut.size() * sizeof(Common::Vec2f);
+    }
+
+    // Sync the fog lut
+    if (pica.fog.lut_dirty) {
+        Common::Vec2f* new_data = reinterpret_cast<Common::Vec2f*>(uniforms + used_bytes);
+        for (u32 i = 0; i < pica.fog.lut.size(); i++) {
+            new_data[i] = {pica.fog.lut[i].ToFloat(), pica.fog.lut[i].DiffToFloat()};
+        }
+        fs_data.fog_lut_offset = static_cast<int>((used_bytes) / sizeof(Common::Vec2f));
+        fs_data_dirty = true;
+        used_bytes += pica.fog.lut.size() * sizeof(Common::Vec2f);
+        pica.fog.lut_dirty = false;
+    }
+    
+    glBindBufferRange(GL_UNIFORM_BUFFER, UniformBindings::TextureLFBufferData, uniform_buffer.GetHandle(),
+                      offset + lut_lf_data_offset, max_lut_lf_size);
+
+    used_bytes = lut_lf_data_offset + uniform_size_aligned_lut_lf;
 
     if (vs_data_dirty || invalidate) {
         std::memcpy(uniforms + used_bytes, &vs_data, sizeof(vs_data));
